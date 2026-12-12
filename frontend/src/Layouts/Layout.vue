@@ -1,984 +1,1028 @@
 <template>
-  <div :class="['spatial-app', { 'is-night': lightingMode === 'night' }]">
-    <!-- 全屏交互式 3D 实验室俯视图底座 -->
-    <div class="scene-stage">
-      <LabScene3D
-        ref="sceneRef"
-        :stations="stations"
-        :stats="stats"
-        :active-route="route.path"
-        :active-station-id="activeStationId"
-        :panel-open="isPanelOpen"
-        :lighting-mode="lightingMode"
-        @select="onSelectStation"
-      />
-    </div>
-
-    <!-- 顶部悬浮空间控制栏 -->
-    <header class="spatial-topbar">
-      <div class="topbar-left">
-        <button type="button" class="brand-btn" @click="goHome">
-          <img class="brand-logo" src="@/assets/imgs/logo.png" alt="智能实验室预约系统" />
-          <span class="brand-title">智能实验室 · 3D 空间控制台</span>
-        </button>
-      </div>
-
-      <div class="topbar-stats" aria-label="实时资源概览">
-        <button
-          type="button"
-          class="stat-pill"
-          @click="openByRoute(isAdmin ? '/manager/lab' : '/manager/lab-list')"
-        >
-          <span class="pill-label">开放实验室</span>
-          <strong>{{ stats.openLabs ?? '—' }}</strong>
-        </button>
-        <button
-          type="button"
-          class="stat-pill"
-          @click="openByRoute(isAdmin ? '/manager/equ' : '/manager/lab-list')"
-        >
-          <span class="pill-label">设备项</span>
-          <strong>{{ stats.totalEquipment ?? '—' }}</strong>
-        </button>
-        <button
-          type="button"
-          class="stat-pill"
-          @click="openByRoute('/manager/my-reservation')"
-        >
-          <span class="pill-label">我的预约</span>
-          <strong>{{ stats.myReservations ?? '—' }}</strong>
-        </button>
-        <button
-          v-if="isAdmin"
-          type="button"
-          :class="['stat-pill', { 'is-alert': Number(stats.pendingAudits) > 0 }]"
-          @click="openByRoute('/manager/audit')"
-        >
-          <span class="pill-label">待审核</span>
-          <strong>{{ stats.pendingAudits ?? '—' }}</strong>
-        </button>
-      </div>
-
-      <div class="topbar-right">
-        <!-- 光影模式切换：日光 / 夜景 -->
-        <div class="segmented-control" role="group" aria-label="光影模式切换">
-          <button
-            type="button"
-            :class="['seg-btn', { 'is-active': lightingMode === 'day' }]"
-            @click="lightingMode = 'day'"
-          >
-            日光
-          </button>
-          <button
-            type="button"
-            :class="['seg-btn', { 'is-active': lightingMode === 'night' }]"
-            @click="lightingMode = 'night'"
-          >
-            夜景
-          </button>
-        </div>
-
-        <!-- 视角切换 -->
-        <div class="segmented-control" role="group" aria-label="3D 视角切换">
-          <button
-            type="button"
-            :class="['seg-btn', { 'is-active': cameraPreset === 'iso' }]"
-            @click="switchCamera('iso')"
-          >
-            斜俯视
-          </button>
-          <button
-            type="button"
-            :class="['seg-btn', { 'is-active': cameraPreset === 'top' }]"
-            @click="switchCamera('top')"
-          >
-            正俯视
-          </button>
-          <button type="button" class="seg-btn" title="复位视角" @click="resetCamera">
-            复位
-          </button>
-        </div>
-
+  <div class="shell" :class="{ lobby: inRoom, night: inRoom && night, development }">
+    <header class="bar">
+      <router-link class="brand" :to="{ name: 'Home' }" aria-label="返回 3D 空间控制台">
+        <img src="@/assets/imgs/flask.svg" alt="" />
+        <span>智能实验室</span><b>·</b>3D 空间控制台
+      </router-link>
+      <div class="account">
+        <router-link v-if="!inRoom" class="back" :to="{ name: 'Home' }">
+          <el-icon><Back /></el-icon> 返回空间
+        </router-link>
         <el-dropdown trigger="click">
-          <button type="button" class="user-trigger">
-            <img v-if="avatarUrl" :src="avatarUrl" alt="用户头像" class="user-avatar" />
-            <span v-else class="user-avatar-fallback" aria-hidden="true">{{ userInitial }}</span>
-            <span class="user-name">{{ displayName }}</span>
-            <span class="user-role">{{ isAdmin ? '管理员' : '学生' }}</span>
-            <el-icon class="user-caret"><ArrowDown /></el-icon>
+          <button type="button" class="user">
+            <img v-if="avatar" :src="avatar" alt="" />
+            <span v-else class="initial">{{ displayName.charAt(0) }}</span>
+            <span class="name">{{ displayName }}</span>
+            <el-icon><ArrowDown /></el-icon>
           </button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item @click="openByRoute('/manager/profile')">个人中心</el-dropdown-item>
-              <el-dropdown-item divided @click="handleLogout">退出登录</el-dropdown-item>
+              <el-dropdown-item @click="router.push({ name: 'Home' })">空间控制台</el-dropdown-item>
+              <el-dropdown-item @click="router.push({ name: 'Home', query: { view: 'overview' } })"
+                >工作台概览</el-dropdown-item
+              >
+              <el-dropdown-item @click="router.push({ name: 'Profile' })"
+                >个人中心</el-dropdown-item
+              >
+              <el-dropdown-item divided @click="signOut">退出登录</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
       </div>
     </header>
 
-    <!-- 底部悬浮快捷功能栏（统一单色调风格） -->
-    <transition name="dock-slide">
-      <nav v-if="!isPanelOpen" class="spatial-dock-wrap" aria-label="实验室功能快捷栏">
-        <div class="dock-hint">
-          拖拽旋转 · 滚轮缩放 · 点击 3D 实验室区域或图标进入对应功能
-        </div>
-        <div class="spatial-dock">
+    <main v-if="inRoom" class="space" aria-label="三维实验室">
+      <div v-if="failed" class="fallback">
+        <img src="@/assets/imgs/lab-preview.webp" alt="实验室概览" />
+        <p>当前浏览器无法显示交互场景，请使用下方导航。</p>
+      </div>
+      <template v-else>
+        <div class="angles" role="group" aria-label="视角选择">
           <button
-            v-for="station in stations"
-            :key="station.id"
-            type="button"
-            :class="['dock-item', { 'is-featured': station.featured }]"
-            @click="onSelectStation(station)"
+            v-for="(view, index) in views"
+            :key="view.title"
+            :aria-pressed="view.yaw === yaw && view.tilt === tilt"
+            @click="switchView(view)"
           >
-            <span class="dock-icon">
-              <el-icon><component :is="station.icon" /></el-icon>
-            </span>
-            <span class="dock-label">{{ station.label }}</span>
+            <canvas class="preview" ref="thumbnails" :data-index="index" aria-hidden="true" />
+            {{ view.title }}
           </button>
         </div>
-      </nav>
-    </transition>
-
-    <!-- 右侧功能工作区滑出面板 -->
-    <transition name="scrim-fade">
-      <div v-if="isPanelOpen" class="panel-scrim" aria-hidden="true" @click="goHome"></div>
-    </transition>
-
-    <transition name="panel-slide">
-      <aside
-        v-if="isPanelOpen"
-        :class="['workspace-panel', { 'is-wide': panelWide }]"
-        aria-label="业务功能面板"
+        <div class="lighting-label">
+          <el-icon><component :is="night ? Moon : Sunny" /></el-icon
+          >{{ night ? '暖灯夜景' : '自然日光' }}
+        </div>
+        <div class="controls">
+          <button
+            class="icon-button"
+            :class="{ lit: night }"
+            :aria-pressed="night"
+            :title="night ? '切换日光' : '切换暖灯'"
+            :aria-label="night ? '切换日光' : '切换暖灯'"
+            @click="night = !night"
+          >
+            <el-icon><component :is="night ? Sunny : Moon" /></el-icon>
+          </button>
+          <button class="icon-button" title="重置视角" aria-label="重置视角" @click="reset">
+            <el-icon><RefreshLeft /></el-icon>
+          </button>
+          <button
+            class="icon-button"
+            :aria-pressed="showLabels"
+            :title="showLabels ? '隐藏标签' : '显示标签'"
+            :aria-label="showLabels ? '隐藏标签' : '显示标签'"
+            @click="showLabels = !showLabels"
+          >
+            <el-icon><component :is="showLabels ? View : Hide" /></el-icon>
+          </button>
+        </div>
+        <canvas
+          ref="canvas"
+          :class="{ pointing: active, dragging }"
+          tabindex="0"
+          :aria-label="
+            '实验室空间，方向键旋转，水平 ' +
+            Math.round(yaw) +
+            ' 度，俯视 ' +
+            Math.round(tilt) +
+            ' 度'
+          "
+          @keydown="rotateKey"
+          @pointerdown="start"
+          @pointermove="move"
+          @pointerup="end"
+          @pointerleave="clearHover"
+          @lostpointercapture="release"
+          @webglcontextlost="failed = true"
+        />
+        <template v-for="pin in pins" :key="pin.key">
+          <router-link
+            v-show="showLabels || active === pin.key"
+            class="pin"
+            :class="{ hot: active === pin.key, featured: pin.key === 'AIChat' }"
+            :style="{
+              left: pin.left + 'px',
+              top: pin.top + 'px',
+              '--stem': pin.stem + 'px',
+              '--dx': pin.dx + 'px',
+              '--slope': pin.slope + 'rad'
+            }"
+            :to="{ name: pin.key }"
+            @pointerenter="highlight(pin.key)"
+            @pointerleave="clearHover"
+            @focus="highlight(pin.key)"
+            @blur="clearHover"
+          >
+            <el-icon><component :is="pin.icon" /></el-icon>
+            {{ pin.label }}<i class="stem" aria-hidden="true"></i>
+          </router-link>
+        </template>
+        <div class="hint">
+          <el-icon><Pointer /></el-icon>点击物品进入功能<span>·</span>拖动旋转
+        </div>
+      </template>
+    </main>
+    <main v-else class="app-main" :class="{ chat: route.name === 'AIChat' }">
+      <router-view />
+    </main>
+    <nav class="dock" aria-label="功能导航">
+      <router-link
+        v-for="item in actions"
+        :key="item.key"
+        :to="{ name: item.key }"
+        :class="{ current: inRoom ? (active || 'AIChat') === item.key : route.name === item.key }"
+        @pointerenter="highlight(item.key)"
+        @pointerleave="clearHover"
+        @focus="highlight(item.key)"
+        @blur="clearHover"
       >
-        <div class="panel-header">
-          <div class="panel-title-wrap">
-            <span v-if="currentStation" class="panel-icon">
-              <el-icon><component :is="currentStation.icon" /></el-icon>
-            </span>
-            <div class="panel-heading">
-              <h2>{{ currentStation?.label || '功能面板' }}</h2>
-              <span v-if="currentStation?.sublabel" class="panel-sub">
-                {{ currentStation.sublabel }}
-              </span>
-            </div>
-          </div>
-
-          <div class="panel-actions">
-            <el-button size="small" class="hide-mobile" @click="panelWide = !panelWide">
-              {{ panelWide ? '标准宽度' : '展开宽屏' }}
-            </el-button>
-            <el-button size="small" type="primary" plain :icon="Close" @click="goHome">
-              返回 3D 俯视图
-            </el-button>
-          </div>
-        </div>
-
-        <div class="panel-nav-strip" role="navigation" aria-label="功能快速切换">
-          <button
-            v-for="station in stations"
-            :key="station.id"
-            type="button"
-            :class="['strip-tab', { 'is-active': isStationActive(station) }]"
-            @click="onSelectStation(station)"
-          >
-            <el-icon><component :is="station.icon" /></el-icon>
-            <span>{{ station.label }}</span>
-          </button>
-        </div>
-
-        <div :class="['panel-body', { 'is-chat-route': isChatRoute }]">
-          <router-view />
-        </div>
-      </aside>
-    </transition>
+        <el-icon><component :is="item.icon" /></el-icon>
+        {{ item.label }}
+      </router-link>
+    </nav>
   </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { ArrowDown, Close } from '@element-plus/icons-vue'
-import LabScene3D from '@/components/LabScene3D.vue'
-import router from '@/router'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  Back,
+  ArrowDown,
+  ChatDotRound,
+  DocumentChecked,
+  Monitor,
+  OfficeBuilding,
+  Setting,
+  Tickets,
+  User,
+  Calendar,
+  RefreshLeft,
+  Sunny,
+  Moon,
+  Pointer,
+  View,
+  Hide
+} from '@element-plus/icons-vue'
 import { logout } from '@/utils/auth'
 import { fileUrl } from '@/utils/file'
-import { getLabStations } from '@/utils/labStations'
 import { useUser } from '@/utils/user'
-import { getLabList } from '@/api/lab'
-import { getEquipmentList } from '@/api/equipment'
-import { getMyReservations, getReservationList } from '@/api/reservation'
-import { getUserList } from '@/api/user'
 
-const route = useRoute()
+// 学生登录默认也进入控制台，保留直接访问各个功能链接的能力。
+defineOptions({
+  beforeRouteEnter(to, from) {
+    if (from.name === 'Login' && to.name === 'StudentLab') return { name: 'Home', replace: true }
+  }
+})
+
+const development = import.meta.env.DEV
+const route = useRoute(),
+  router = useRouter()
 const { userInfo } = useUser()
-
-const sceneRef = ref(null)
-const cameraPreset = ref('iso')
-const lightingMode = ref('day')
-const panelWide = ref(false)
-const activeStationId = ref('')
-
-const stats = reactive({
-  openLabs: undefined,
-  totalLabs: undefined,
-  totalEquipment: undefined,
-  myReservations: undefined,
-  pendingAudits: undefined,
-  totalUsers: undefined,
-})
-
-const isAdmin = computed(() => userInfo.value?.role === 'admin')
-const stations = computed(() => getLabStations(isAdmin.value))
-const isPanelOpen = computed(() => route.path !== '/manager/home')
-const isChatRoute = computed(() => route.path === '/manager/ai-chat')
+const admin = computed(() => userInfo.value?.role === 'admin')
 const displayName = computed(() => userInfo.value?.name || userInfo.value?.username || '用户')
-const avatarUrl = computed(() => fileUrl(userInfo.value?.avatar || ''))
-const userInitial = computed(() => displayName.value.slice(0, 1).toUpperCase())
-
-const currentStation = computed(() => {
-  if (activeStationId.value) {
-    const exact = stations.value.find((item) => item.id === activeStationId.value)
-    if (exact && exact.route === route.path) return exact
-  }
-  return stations.value.find((item) => item.route === route.path) || null
-})
-
-function isStationActive(station) {
-  if (activeStationId.value && station.route === '/manager/lab-list') {
-    return station.id === activeStationId.value && route.path === station.route
-  }
-  return route.path === station.route
-}
-
-async function loadStats() {
-  const page = { page: 1, page_size: 1 }
-  const calls = [
-    getLabList({ ...page, status: 1 }).then((res) => {
-      stats.openLabs = res.data.total
-    }),
-    getEquipmentList(page).then((res) => {
-      stats.totalEquipment = res.data.total
-    }),
-    getMyReservations(page).then((res) => {
-      stats.myReservations = res.data.total
-    }),
-  ]
-  if (isAdmin.value) {
-    calls.push(
-      getLabList(page).then((res) => {
-        stats.totalLabs = res.data.total
-      }),
-      getReservationList({ ...page, status: 0 }).then((res) => {
-        stats.pendingAudits = res.data.total
-      }),
-      getUserList(page).then((res) => {
-        stats.totalUsers = res.data.total
-      }),
-    )
-  }
-  await Promise.allSettled(calls)
-}
-
-function onSelectStation(station) {
-  activeStationId.value = station.id
-  sceneRef.value?.focusStation(station.id, true)
-  if (route.path !== station.route) {
-    router.push(station.route)
-  }
-}
-
-function openByRoute(path) {
-  const target = stations.value.find((item) => item.route === path)
-  if (target) {
-    onSelectStation(target)
-  } else {
-    router.push(path)
-  }
-}
-
-function goHome() {
-  activeStationId.value = ''
-  sceneRef.value?.setPreset(cameraPreset.value)
-  if (route.path !== '/manager/home') {
-    router.push('/manager/home')
-  }
-  void loadStats()
-}
-
-function switchCamera(preset) {
-  cameraPreset.value = preset
-  sceneRef.value?.setPreset(preset)
-}
-
-function resetCamera() {
-  cameraPreset.value = 'iso'
-  sceneRef.value?.setPreset('iso')
-}
-
-function handleLogout() {
+const avatar = computed(() => fileUrl(userInfo.value?.avatar || ''))
+const inRoom = computed(
+  () => route.name === 'Layout' || (route.name === 'Home' && route.query.view !== 'overview')
+)
+function signOut() {
   logout()
   router.push('/login')
 }
-
-function onKeyDown(event) {
-  if (event.key === 'Escape' && isPanelOpen.value) {
-    goHome()
+const features = [
+  { key: 'AIChat', label: '实验室助手', icon: ChatDotRound },
+  { key: 'LabManage', label: '实验室管理', icon: OfficeBuilding, admin: true },
+  { key: 'EquipmentManage', label: '设备管理', icon: Monitor, admin: true },
+  { key: 'StudentLab', label: '开放实验室', icon: Calendar },
+  { key: 'ReservationAudit', label: '预约审核', icon: DocumentChecked, admin: true },
+  { key: 'MyReservation', label: '我的预约', icon: Tickets },
+  { key: 'UserManage', label: '用户管理', icon: User, admin: true },
+  { key: 'Profile', label: '个人中心', icon: Setting }
+]
+const actions = computed(() => features.filter((f) => !f.admin || admin.value))
+const canvas = ref(null),
+  failed = ref(false),
+  showLabels = ref(sessionStorage.getItem('lab:labels') !== 'off')
+watch(showLabels, (visible) => sessionStorage.setItem('lab:labels', visible ? 'on' : 'off'))
+const active = ref(''),
+  pins = shallowRef([])
+const yaw = ref(0),
+  tilt = ref(29),
+  dragging = ref(false)
+const night = ref(sessionStorage.getItem('lab:lighting') === 'night')
+watch(night, (enabled) => {
+  sessionStorage.setItem('lab:lighting', enabled ? 'night' : 'day')
+  draw()
+})
+const thumbnails = ref([])
+let previewLighting
+const views = [
+  { title: '正面', yaw: 0, tilt: 29 },
+  { title: '左侧', yaw: -27, tilt: 36 },
+  { title: '右侧', yaw: 27, tilt: 36 },
+  { title: '俯视', yaw: 0, tilt: 55 }
+]
+let room, drag, frame, pickFrame, transition
+function stopTransition() {
+  cancelAnimationFrame(transition)
+  transition = undefined
+}
+function switchView(view) {
+  stopTransition()
+  clearHover()
+  const startYaw = yaw.value,
+    startTilt = tilt.value
+  const startTime = performance.now()
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    rotate(view.yaw, view.tilt)
+    return
   }
+  function step(now) {
+    const t = clamp((now - startTime) / 520, 0, 1)
+    const ease = t * t * (3 - 2 * t)
+    yaw.value = startYaw + (view.yaw - startYaw) * ease
+    tilt.value = startTilt + (view.tilt - startTilt) * ease
+    paint()
+    if (t < 1) transition = requestAnimationFrame(step)
+    else transition = undefined
+  }
+  transition = requestAnimationFrame(step)
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+function positionPins(points, width) {
+  const compact = width < 680
+  const gap = compact ? 30 : width < 1000 ? 39 : 46
+  const half = compact ? 39 : width < 1000 ? 60 : 72
+  const placed = []
+  // 由近到远排布，遇到相邻标签时延长引线。
+  for (const { x, y, key } of points.sort((a, b) => b.y - a.y)) {
+    const action = actions.value.find((item) => item.key === key)
+    if (!action) continue
+    // 中排的标签向外错开，留出后排沙盘和显微镜的点击区域。
+    const side =
+      { StudentLab: -1, ReservationAudit: 1, MyReservation: -0.75, Profile: 0.75 }[key] || 0
+    let offset = admin.value && !compact ? side * half * 1.42 * (1 - Math.abs(yaw.value) / 30) : 0
+    const entrance = (key === 'MyReservation' && !admin.value) || key === 'UserManage'
+    if (entrance && (compact || canvas.value.clientHeight < 410)) {
+      offset = (yaw.value <= 0 ? 1 : -1) * (half + 23)
+    }
+    const left = clamp(x + offset, half + 2, width - half - 2)
+    let top = y - (entrance && offset !== 0 ? 2 : compact ? 9 : 19)
+    for (const other of placed) {
+      if (Math.abs(left - other.left) < 2 * half + 4 && Math.abs(top - other.top) < gap)
+        top = other.top - gap
+    }
+    top = Math.max(gap, top)
+    const dx = clamp(x - left, -half * 0.56, half * 0.56)
+    const horizontal = x - left - dx
+    const vertical = Math.max(4, y - top)
+    placed.push({
+      ...action,
+      top,
+      left,
+      dx,
+      stem: Math.hypot(horizontal, vertical),
+      slope: -Math.atan2(horizontal, vertical)
+    })
+  }
+  return placed
+}
+function draw() {
+  cancelAnimationFrame(frame)
+  frame = requestAnimationFrame(paint)
+}
+function paint() {
+  if (!room || !canvas.value) return
+  if (thumbnails.value[0]?.offsetWidth && previewLighting !== night.value) {
+    room.previews(views, thumbnails.value, night.value)
+    previewLighting = night.value
+  }
+  const points = room.render(yaw.value, tilt.value, active.value, night.value)
+  pins.value = positionPins(points, canvas.value.clientWidth)
+}
+function highlight(key) {
+  if (dragging.value || active.value === key) return
+  active.value = key || ''
+  draw()
+}
+function clearHover() {
+  cancelAnimationFrame(pickFrame)
+  highlight('')
+}
+function rotate(x, y) {
+  stopTransition()
+  yaw.value = clamp(Math.round(x), -30, 30)
+  tilt.value = clamp(Math.round(y), 25, 55)
+  draw()
+}
+function reset() {
+  clearHover()
+  switchView(views[0])
+}
+function rotateKey(event) {
+  const delta = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] }[
+    event.key
+  ]
+  if (!delta) return
+  event.preventDefault()
+  rotate(yaw.value + delta[0], tilt.value + delta[1])
+}
+function start(e) {
+  if (!room || e.button !== 0 || !e.isPrimary) return
+  cancelAnimationFrame(pickFrame)
+  stopTransition()
+  canvas.value.setPointerCapture(e.pointerId)
+  drag = { pointer: e.pointerId, x: e.clientX, y: e.clientY, yaw: yaw.value, tilt: tilt.value }
+}
+function move(e) {
+  if (!room) return
+  if (!drag) {
+    if (e.pointerType === 'touch') return
+    cancelAnimationFrame(pickFrame)
+    pickFrame = requestAnimationFrame(() => highlight(room?.pick(e.clientX, e.clientY)))
+    return
+  }
+  if (e.pointerId !== drag.pointer) return
+  const dx = drag.x - e.clientX,
+    dy = e.clientY - drag.y
+  if (!dragging.value && Math.hypot(dx, dy) < 6) return
+  dragging.value = true
+  active.value = ''
+  rotate(drag.yaw + dx * 0.2, drag.tilt + dy * 0.2)
+}
+function release() {
+  drag = null
+  dragging.value = false
+}
+function end(e) {
+  if (drag?.pointer !== e.pointerId) return
+  const key = !dragging.value && room?.pick(e.clientX, e.clientY)
+  release()
+  if (key && actions.value.some((action) => action.key === key)) router.push({ name: key })
+}
+function cleanup() {
+  previewLighting = undefined
+  stopTransition()
+  cancelAnimationFrame(frame)
+  cancelAnimationFrame(pickFrame)
+  release()
+  active.value = ''
+  pins.value = []
+  room?.dispose()
+  room = null
 }
 
 watch(
-  () => route.path,
-  (newPath) => {
-    if (newPath === '/manager/home') {
-      activeStationId.value = ''
-      sceneRef.value?.setPreset(cameraPreset.value)
-      void loadStats()
-    } else {
-      const matched =
-        stations.value.find(
-          (item) => item.id === activeStationId.value && item.route === newPath,
-        ) || stations.value.find((item) => item.route === newPath)
-      if (matched) {
-        activeStationId.value = matched.id
-        sceneRef.value?.focusStation(matched.id, true)
+  [canvas, admin],
+  async ([element, isAdmin], _, onCleanup) => {
+    if (!element) return
+    let cancelled = false,
+      observer
+    onCleanup(() => {
+      cancelled = true
+      observer?.disconnect()
+      cleanup()
+    })
+    try {
+      const { createControlRoom } = await import('@/components/controlRoom')
+      if (cancelled) return
+      room = createControlRoom(element, isAdmin)
+      observer = new ResizeObserver(draw)
+      observer.observe(element)
+      draw()
+    } catch (error) {
+      if (!cancelled) {
+        console.warn('三维空间加载失败', error)
+        failed.value = true
       }
-      void loadStats()
     }
   },
-  { immediate: true },
+  { flush: 'post' }
 )
-
-onMounted(() => {
-  void loadStats()
-  window.addEventListener('keydown', onKeyDown)
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeyDown)
-})
+onBeforeUnmount(cleanup)
 </script>
-
 <style scoped>
-.spatial-app {
+.shell {
+  --gutter: clamp(10px, 1.55vw, 26px);
+  --panel: #fffdf8f5;
+  --stroke: 1px solid #8d633025;
+  --shadow: 0 10px 28px #61411d0c, 0 2px 6px #61411d07;
+  min-height: 100dvh;
+  padding: var(--gutter);
+  background: var(--lab-bg);
+  display: flex;
+  flex-direction: column;
+}
+.lobby {
+  height: 100dvh;
+  min-height: 350px;
+  background: radial-gradient(ellipse at 50% 36%, #fffcf2 0%, #f7efe2 51%, #ebe0cf 100%);
+}
+.bar,
+.dock {
+  display: flex;
+  align-items: center;
+  border: var(--stroke);
+  border-radius: 19px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
   position: relative;
-  width: 100vw;
-  height: 100vh;
-  overflow: hidden;
-  background: #dfe6ee;
+  z-index: 3;
+  flex: none;
 }
-
-.spatial-app.is-night {
-  background: #0c1522;
-}
-
-.scene-stage {
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-}
-
-/* 顶部悬浮栏（克制磨砂玻璃） */
-.spatial-topbar {
-  position: fixed;
-  top: 12px;
-  left: 16px;
-  right: 16px;
-  z-index: 20;
-  height: 54px;
-  padding: 0 14px;
-  display: flex;
-  align-items: center;
+.bar {
+  padding: 10px clamp(12px, 1.6vw, 26px);
   justify-content: space-between;
-  gap: 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.86);
-  backdrop-filter: blur(14px);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
-  transition: background-color 0.25s ease, border-color 0.25s ease;
-}
-
-.spatial-app.is-night .spatial-topbar {
-  background: rgba(15, 25, 39, 0.82);
-  border-color: rgba(148, 163, 184, 0.2);
-  box-shadow: 0 8px 28px rgba(2, 6, 23, 0.45);
-}
-
-.topbar-left {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.brand-btn {
-  display: inline-flex;
-  align-items: center;
   gap: 10px;
-  padding: 4px 6px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  font: inherit;
-  min-width: 0;
 }
-
-.brand-logo {
-  width: 26px;
-  height: 26px;
-  object-fit: contain;
-  flex-shrink: 0;
-}
-
-.brand-title {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--lab-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.spatial-app.is-night .brand-title {
-  color: #f1f5f9;
-}
-
-.topbar-stats {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.stat-pill {
+.brand,
+.user,
+.account,
+.back,
+.icon-button,
+.hint,
+.pin,
+.dock a {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  background: rgba(241, 245, 249, 0.72);
-  color: var(--lab-text);
-  font: inherit;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.stat-pill:hover {
-  border-color: rgba(14, 90, 110, 0.45);
-  background: #e7f2f5;
-}
-
-.stat-pill.is-alert {
-  border-color: #fcd34d;
-  background: #fffbeb;
-}
-
-.pill-label {
-  font-size: 12px;
-  color: var(--lab-text-secondary);
-}
-
-.stat-pill strong {
-  font-family: var(--lab-font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #0e5a6e;
-}
-
-.stat-pill.is-alert strong {
-  color: #b45309;
-}
-
-.spatial-app.is-night .stat-pill {
-  background: rgba(30, 41, 59, 0.65);
-  border-color: rgba(148, 163, 184, 0.18);
-  color: #e2e8f0;
-}
-
-.spatial-app.is-night .pill-label {
-  color: #94a3b8;
-}
-
-.spatial-app.is-night .stat-pill strong {
-  color: #5eead4;
-}
-
-.spatial-app.is-night .stat-pill:hover {
-  border-color: rgba(45, 212, 191, 0.55);
-  background: rgba(20, 45, 60, 0.85);
-}
-
-.topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.segmented-control {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.055);
-  border: 1px solid rgba(15, 23, 42, 0.07);
-}
-
-.spatial-app.is-night .segmented-control {
-  background: rgba(30, 41, 59, 0.72);
-  border-color: rgba(148, 163, 184, 0.18);
-}
-
-.seg-btn {
-  height: 26px;
-  padding: 0 9px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--lab-text-secondary);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.seg-btn:hover {
-  color: var(--lab-text);
-}
-
-.seg-btn.is-active {
-  background: #ffffff;
-  color: #0e5a6e;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-}
-
-.spatial-app.is-night .seg-btn {
-  color: #94a3b8;
-}
-
-.spatial-app.is-night .seg-btn:hover {
-  color: #f1f5f9;
-}
-
-.spatial-app.is-night .seg-btn.is-active {
-  background: #14b8a6;
-  color: #052029;
-}
-
-.user-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 10px 0 5px;
-  border: 1px solid rgba(15, 23, 42, 0.1);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.9);
-  color: var(--lab-text);
-  cursor: pointer;
-  font: inherit;
-}
-
-.spatial-app.is-night .user-trigger {
-  background: rgba(30, 41, 59, 0.75);
-  border-color: rgba(148, 163, 184, 0.22);
-  color: #f1f5f9;
-}
-
-.user-avatar,
-.user-avatar-fallback {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.user-avatar {
-  object-fit: cover;
-}
-
-.user-avatar-fallback {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: #e7f2f5;
-  color: #0e5a6e;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.spatial-app.is-night .user-avatar-fallback {
-  background: rgba(45, 212, 191, 0.2);
-  color: #5eead4;
-}
-
-.user-name {
-  font-size: 13px;
-  font-weight: 500;
-  max-width: 92px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.user-role {
-  font-size: 11px;
-  line-height: 1;
-  padding: 3px 6px;
-  border-radius: 4px;
-  background: rgba(15, 23, 42, 0.06);
-  color: var(--lab-text-secondary);
-}
-
-.spatial-app.is-night .user-role {
-  background: rgba(148, 163, 184, 0.18);
-  color: #cbd5e1;
-}
-
-.user-caret {
-  font-size: 12px;
-  color: var(--lab-text-muted);
-}
-
-/* 底部统一色调 Dock */
-.spatial-dock-wrap {
-  position: fixed;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  z-index: 15;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  max-width: calc(100vw - 24px);
-}
-
-.dock-hint {
-  font-size: 11.5px;
-  color: var(--lab-text-secondary);
-  padding: 3px 11px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(15, 23, 42, 0.07);
-}
-
-.spatial-app.is-night .dock-hint {
-  background: rgba(15, 25, 39, 0.72);
-  border-color: rgba(148, 163, 184, 0.18);
-  color: #94a3b8;
-}
-
-.spatial-dock {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 6px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(14px);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.09);
-  overflow-x: auto;
-  max-width: 100%;
-}
-
-.spatial-app.is-night .spatial-dock {
-  background: rgba(15, 25, 39, 0.84);
-  border-color: rgba(148, 163, 184, 0.2);
-  box-shadow: 0 10px 30px rgba(2, 6, 23, 0.5);
-}
-
-.dock-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 10px 5px 6px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--lab-text);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.dock-item:hover {
-  background: rgba(14, 90, 110, 0.07);
-  border-color: rgba(14, 90, 110, 0.16);
-}
-
-.dock-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  background: #e7f2f5;
-  color: #0e5a6e;
-  font-size: 13px;
-  flex-shrink: 0;
-}
-
-.dock-item.is-featured {
-  background: #0e5a6e;
-  color: #ffffff;
-}
-
-.dock-item.is-featured:hover {
-  background: #0b4a5b;
-}
-
-.dock-item.is-featured .dock-icon {
-  background: rgba(255, 255, 255, 0.18);
-  color: #ffffff;
-}
-
-.spatial-app.is-night .dock-item {
-  color: #e2e8f0;
-}
-
-.spatial-app.is-night .dock-icon {
-  background: rgba(45, 212, 191, 0.14);
-  color: #5eead4;
-}
-
-.spatial-app.is-night .dock-item:hover {
-  background: rgba(45, 212, 191, 0.12);
-  border-color: rgba(45, 212, 191, 0.25);
-}
-
-.spatial-app.is-night .dock-item.is-featured {
-  background: #14b8a6;
-  color: #052029;
-}
-
-.spatial-app.is-night .dock-item.is-featured .dock-icon {
-  background: rgba(5, 32, 41, 0.16);
-  color: #052029;
-}
-
-/* 右侧功能滑出面板 */
-.panel-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 24;
-  background: rgba(15, 23, 42, 0.18);
-}
-
-.workspace-panel {
-  position: fixed;
-  top: 76px;
-  right: 16px;
-  bottom: 16px;
-  z-index: 30;
-  width: min(960px, calc(100vw - 32px));
-  display: flex;
-  flex-direction: column;
-  background: var(--lab-surface);
-  border: 1px solid var(--lab-border);
-  border-radius: var(--lab-radius-lg);
-  box-shadow: 0 20px 54px rgba(15, 23, 42, 0.18);
-  overflow: hidden;
-  transition: width 0.2s ease;
-}
-
-.workspace-panel.is-wide {
-  width: min(1180px, calc(100vw - 32px));
-}
-
-.panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 13px 18px;
-  border-bottom: 1px solid var(--lab-border);
-  background: var(--lab-surface);
-  flex-shrink: 0;
-}
-
-.panel-title-wrap {
-  display: flex;
-  align-items: center;
   gap: 10px;
-  min-width: 0;
-}
-
-.panel-icon {
-  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  background: #0e5a6e;
-  color: #ffffff;
-  font-size: 17px;
-  flex-shrink: 0;
-}
-
-.panel-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-.panel-heading h2 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--lab-text);
-}
-
-.panel-sub {
-  font-size: 12px;
-  color: var(--lab-text-muted);
-}
-
-.panel-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.panel-nav-strip {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--lab-border);
-  background: var(--lab-surface-muted);
-  overflow-x: auto;
-  flex-shrink: 0;
-}
-
-.strip-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--lab-text-secondary);
-  font: inherit;
-  font-size: 12.5px;
   white-space: nowrap;
+}
+.brand {
+  font-size: clamp(17px, 1.54vw, 24px);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #392e28;
+}
+.brand b {
+  color: #bb673d;
+}
+.brand img {
+  width: 36px;
+  margin-right: 3px;
+}
+.account {
+  gap: 20px;
+}
+.back {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--lab-accent);
+}
+button {
   cursor: pointer;
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 0;
 }
-
-.strip-tab:hover {
+.user {
   background: var(--lab-surface);
+  border: var(--stroke);
+  border-radius: 30px;
+  padding: 5px 14px 5px 6px;
   color: var(--lab-text);
+  font-weight: 600;
 }
-
-.strip-tab.is-active {
-  background: var(--lab-accent-soft);
+.user:hover,
+.icon-button:hover {
   border-color: var(--lab-accent-border);
   color: var(--lab-accent);
-  font-weight: 600;
 }
-
-.panel-body {
+.user img,
+.initial {
+  height: 32px;
+  width: 32px;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.initial {
+  display: grid;
+  place-items: center;
+  background: var(--lab-accent-soft);
+  color: var(--lab-accent);
+}
+.name {
+  max-width: 135px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.user .el-icon {
+  color: var(--lab-text-muted);
+}
+.space {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding: 18px 20px;
-  background: var(--lab-bg);
+  position: relative;
+  isolation: isolate;
 }
-
-.panel-body.is-chat-route {
-  padding: 12px 14px;
-  overflow: hidden;
+.space > canvas {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+  filter: drop-shadow(0 15px 14px #64411f25);
+}
+canvas.pointing {
+  cursor: pointer;
+}
+canvas.dragging {
+  cursor: grabbing;
+}
+.controls {
+  position: absolute;
+  right: 0;
+  top: 14px;
   display: flex;
+  gap: 8px;
+  z-index: 4;
+}
+.icon-button {
+  width: 36px;
+  height: 36px;
+  border: var(--stroke);
+  border-radius: 12px;
+  color: var(--lab-text-secondary);
+  font-size: 17px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.hint {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  gap: 6px;
+  color: #795f48;
+  pointer-events: none;
+}
+.hint .el-icon {
+  font-size: 15px;
+}
+.pin {
+  --hot: #b3512d;
+  position: absolute;
+  transform: translate(-50%, -100%);
+  height: 40px;
+  padding: 4px 13px 4px 5px;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 650;
+  color: #403127;
+  border-radius: 14px;
+  background: #fffefbf7;
+  border: 1px solid #c4976c59;
+  box-shadow:
+    0 4px 11px #5c34141a,
+    0 1px 2px #58361f14;
+  transition:
+    border-color 0.16s,
+    box-shadow 0.16s,
+    background-color 0.16s;
+  touch-action: manipulation;
+}
+.pin .el-icon,
+.dock .el-icon {
+  background: #f7e9da;
+  color: var(--hot);
+  border-radius: 9px;
+  width: 29px;
+  height: 29px;
+  font-size: 18px;
+  flex: none;
+}
+.pin .stem {
+  position: absolute;
+  top: 100%;
+  width: 2px;
+  height: var(--stem);
+  transform-origin: top center;
+  transform: rotate(var(--slope));
+  left: calc(50% + var(--dx) - 1px);
+  background: var(--hot);
+  pointer-events: none;
+}
+.pin .stem:after {
+  content: '';
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hot);
+  bottom: -4px;
+  left: -3px;
+  box-shadow: 0 0 0 3px #fff8ed99;
+}
+.pin.featured,
+.pin.hot {
+  border-color: #be6034;
+  box-shadow: 0 5px 15px #72380d2b;
+}
+.pin.featured .el-icon,
+.pin.hot .el-icon {
+  background: var(--hot);
+  color: white;
+}
+.pin.hot {
+  background: #fff3e2;
+  z-index: 2;
+  color: var(--hot);
+}
+.dock {
+  padding: 9px;
+  justify-content: safe center;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  gap: clamp(3px, 0.65vw, 12px);
+  scrollbar-color: #d9b99b transparent;
+}
+.dock a {
+  --hot: var(--lab-accent);
+  border-radius: 13px;
+  padding: 10px clamp(9px, 1.12vw, 21px);
+  font-size: clamp(14px, 1.12vw, 18px);
+  font-weight: 600;
+  gap: 8px;
+  transition:
+    background-color 0.18s,
+    color 0.18s;
+}
+.dock a:hover {
+  background: var(--lab-accent-soft);
+}
+.dock a.current {
+  color: white;
+  background: var(--lab-accent);
+}
+.dock a.current .el-icon {
+  color: white;
+  background: #ffffff26;
+}
+.app-main {
+  flex: 1;
+  min-width: 0;
+  margin: 22px auto;
+  width: 100%;
+  max-width: 1440px;
+}
+.shell:has(.chat) {
+  height: 100dvh;
+}
+.app-main.chat {
+  min-height: 0;
+  margin: 14px auto;
+}
+.fallback {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex-direction: column;
+  gap: 20px;
+  color: var(--lab-text-secondary);
 }
-
-.panel-slide-enter-active,
-.panel-slide-leave-active {
-  transition: transform 0.22s ease, opacity 0.22s ease;
+.fallback img {
+  max-height: 72%;
+  max-width: 80%;
+  object-fit: contain;
 }
-
-.panel-slide-enter-from,
-.panel-slide-leave-to {
-  transform: translateX(32px);
-  opacity: 0;
-}
-
-.scrim-fade-enter-active,
-.scrim-fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-
-.scrim-fade-enter-from,
-.scrim-fade-leave-to {
-  opacity: 0;
-}
-
-.dock-slide-enter-active,
-.dock-slide-leave-active {
-  transition: transform 0.2s ease, opacity 0.2s ease;
-}
-
-.dock-slide-enter-from,
-.dock-slide-leave-to {
-  transform: translate(-50%, 16px);
-  opacity: 0;
-}
-
-@media (max-width: 1120px) {
-  .topbar-stats {
-    display: none;
+@media (max-width: 1000px) {
+  .pin {
+    height: 34px;
+    font-size: 13px;
+    border-radius: 11px;
+    padding: 4px 9px 4px 4px;
+    gap: 5px;
   }
-}
-
-@media (max-width: 768px) {
-  .spatial-topbar {
-    top: 8px;
-    left: 10px;
-    right: 10px;
-    padding: 0 10px;
-    height: 50px;
+  .pin .el-icon {
+    width: 24px;
+    height: 24px;
+    font-size: 16px;
+    border-radius: 7px;
   }
-
-  .brand-title {
+  .dock a {
     font-size: 14px;
+    gap: 5px;
+    padding: 8px 10px;
   }
-
-  .segmented-control,
-  .user-role,
-  .dock-hint,
-  .hide-mobile {
+}
+@media (max-width: 680px) {
+  .bar {
+    border-radius: 14px;
+    padding: 8px 10px;
+  }
+  .user {
+    padding: 3px 7px 3px 3px;
+    gap: 5px;
+  }
+  .initial,
+  .user img {
+    height: 27px;
+    width: 27px;
+  }
+  .name,
+  .brand b,
+  .brand span {
     display: none;
   }
-
-  .workspace-panel,
-  .workspace-panel.is-wide {
-    top: 64px;
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
-    width: auto;
+  .brand {
+    font-size: 16px;
+    gap: 5px;
   }
-
-  .panel-header {
-    padding: 10px 12px;
+  .brand img {
+    width: 28px;
   }
+  .back {
+    gap: 3px;
+    font-size: 12px;
+  }
+  .account {
+    gap: 7px;
+  }
+  .controls {
+    top: 10px;
+  }
+  .pin {
+    font-size: 12px;
+    padding: 0 7px;
+    height: 26px;
+    border-radius: 9px;
+  }
+  .pin .el-icon {
+    display: none;
+  }
+  .pin .stem:after {
+    width: 6px;
+    height: 6px;
+    left: -2px;
+    bottom: -3px;
+  }
+  .pin.featured {
+    background: var(--hot);
+    color: white;
+  }
+  .dock {
+    gap: 3px;
+    border-radius: 14px;
+    padding: 5px;
+  }
+  .dock a {
+    flex-direction: column;
+    padding: 7px 9px;
+    font-size: 12px;
+    gap: 4px;
+    border-radius: 10px;
+    flex: 1;
+  }
+  .dock .el-icon {
+    background: transparent;
+    width: 23px;
+    height: 23px;
+    font-size: 20px;
+  }
+  .dock a.current .el-icon {
+    background: transparent;
+  }
+  .hint {
+    bottom: 20px;
+  }
+  .app-main {
+    margin: 14px auto;
+  }
+}
+@media (max-height: 660px) and (min-width: 681px) {
+  .bar {
+    padding: 5px 12px;
+  }
+  .dock {
+    padding: 5px;
+  }
+  .dock a {
+    padding: 5px 9px;
+  }
+  .pin {
+    height: 32px;
+    font-size: 13px;
+  }
+  .pin .el-icon {
+    width: 23px;
+    height: 23px;
+  }
+}
 
-  .panel-body {
-    padding: 12px;
+.development {
+  padding-bottom: 32px;
+}
+@media (max-height: 620px) {
+  .hint {
+    display: none;
+  }
+  .lobby {
+    padding-top: 7px;
+  }
+  .controls {
+    top: 5px;
+  }
+  .icon-button {
+    width: 30px;
+    height: 30px;
+  }
+}
+@media (min-width: 681px) and (max-height: 520px) {
+  .bar {
+    height: 45px;
+  }
+  .brand img {
+    width: 30px;
+  }
+  .user {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  .pin {
+    height: 29px;
+    font-size: 12px;
+    padding: 3px 8px 3px 4px;
+  }
+  .pin .el-icon {
+    font-size: 14px;
+    width: 22px;
+    height: 22px;
+  }
+  .dock {
+    padding: 4px;
+  }
+}
+@media (max-height: 450px) and (max-width: 680px) {
+  .bar {
+    padding: 5px 10px;
+  }
+  .dock a {
+    flex-direction: row;
+    padding: 6px 4px;
+  }
+  .dock .el-icon {
+    font-size: 16px;
+    width: 18px;
+    height: 18px;
+  }
+}
+
+.lobby {
+  --scene-soft: #fffaf0;
+  --scene-warm: #f5e7d4;
+  --scene-edge: #e6d6c0;
+  background: radial-gradient(
+    ellipse at 43% 30%,
+    var(--scene-soft) 0%,
+    var(--scene-warm) 64%,
+    var(--scene-edge) 100%
+  );
+}
+.lobby.night {
+  --scene-soft: #b99c84;
+  --scene-warm: #7b635a;
+  --scene-edge: #43393c;
+  --panel: #fff9f1f5;
+}
+.night .hint {
+  color: #ffefdc;
+}
+.space:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(#905e3030 0.9px, transparent 1px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(ellipse at 50% 50%, transparent 33%, black 87%);
+}
+.night .space:before {
+  background-image: radial-gradient(#ffe6b533 1px, transparent 1.1px);
+}
+.night .space > canvas {
+  filter: drop-shadow(0 18px 15px #20121059);
+}
+.angles {
+  position: absolute;
+  top: 14px;
+  left: 0;
+  z-index: 4;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  border: var(--stroke);
+  border-radius: 12px;
+  padding: 3px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.angles button {
+  font-size: 13px;
+  padding: 0 14px;
+  height: 28px;
+  border-radius: 9px;
+  font-weight: 600;
+  color: var(--lab-text-secondary);
+}
+.angles button:hover {
+  background: var(--lab-accent-soft);
+}
+.angles button[aria-pressed='true'],
+.icon-button.lit {
+  color: white;
+  background: var(--lab-accent);
+}
+@media (max-width: 680px), (max-height: 620px) {
+  .angles {
+    top: 6px;
+    height: 30px;
+    gap: 0;
+  }
+  .angles button {
+    font-size: 12px;
+    padding: 0 9px;
+    height: 24px;
+  }
+  .controls {
+    gap: 5px;
+    top: 6px;
+  }
+  .icon-button {
+    width: 30px;
+    height: 30px;
+  }
+}
+@media (max-width: 360px) {
+  .angles button {
+    padding: 0 6px;
+  }
+}
+
+.preview,
+.lighting-label {
+  display: none;
+}
+@media (max-width: 680px) and (min-height: 635px) and (max-aspect-ratio: 3/4) {
+  .space > canvas {
+    height: calc(100% - 108px);
+  }
+  .angles {
+    top: auto;
+    bottom: 12px;
+    right: 0;
+    height: auto;
+    gap: 6px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+  .angles button {
+    background: var(--panel);
+    height: auto;
+    flex: 1;
+    padding: 5px 3px 8px;
+    border: 1px solid #b4937545;
+    border-radius: 13px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .angles button[aria-pressed='true'] {
+    border-color: var(--lab-accent);
+    background: #ffe9d6;
+    color: #993a19;
+  }
+  .preview {
+    display: block;
+    width: 100%;
+    height: 60px;
+    object-fit: contain;
+    pointer-events: none;
+  }
+  .hint {
+    bottom: 123px;
+  }
+  .lighting-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #86533a;
+    position: absolute;
+    top: 12px;
+    font-size: 14px;
+    font-weight: 600;
+    pointer-events: none;
+  }
+  .night .lighting-label {
+    color: #fff3de;
   }
 }
 </style>

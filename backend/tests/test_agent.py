@@ -211,6 +211,34 @@ class AgentTests(unittest.TestCase):
                 self.assertEqual(result[-1][0], "error")
                 self.assertNotIn("done", [kind for kind, _ in result])
 
+    def test_daily_availability_is_scoped_and_anonymous(self):
+        from app.database import SessionLocal
+        from app.models.reservation import Reservation
+
+        day = booking_date(8)
+        with SessionLocal.begin() as db:
+            for lab, equipment, hour, status, when in [
+                (1, None, 9, 0, day), (1, 1, 10, 1, day),
+                (1, 1, 11, 2, day), (1, None, 12, 3, day),
+                (2, None, 13, 0, day), (1, None, 14, 1, booking_date(9)),
+            ]:
+                db.add(Reservation(user_id=2, lab_id=lab, equipment_id=equipment,
+                                   date=when, start_time=f"{hour:02}:00", end_time=f"{hour+1:02}:00",
+                                   status=status, remark="private"))
+        url = "/api/reservation/availability"
+        params = {"lab_id": 1, "date": day}
+        headers = self.headers["learner"]
+        self.assertEqual(self.client.get(url, params=params).status_code, 401)
+        result = self.client.get(url, params=params, headers=headers).json()
+        self.assertEqual(result["data"], [
+            {"equipment_id": None, "start_time": "09:00", "end_time": "10:00"},
+            {"equipment_id": 1, "start_time": "10:00", "end_time": "11:00"},
+        ])
+        closed = self.client.get(url, params={**params, "lab_id": 2}, headers=headers)
+        self.assertNotEqual(closed.json()["code"], 200)
+        invalid = self.client.get(url, params={**params, "date": "bad"}, headers=headers)
+        self.assertEqual(invalid.status_code, 422)
+
     def test_authentication_and_input_validation(self):
         url = "/api/ai/chat/stream"
         self.assertEqual(self.client.post(url, json={"messages":[]}).status_code, 401)

@@ -53,7 +53,7 @@ service.interceptors.response.use(
         ElMessage.error(error.response.data?.message || '请求失败')
       }
     } else {
-      ElMessage.error('网络异常，请检查后端服务')
+      ElMessage.error('网络连接异常，请稍后重试')
     }
     return Promise.reject(error)
   },

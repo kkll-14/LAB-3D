@@ -1,23 +1,23 @@
 :root {
-  --lab-bg: #f6f8fa;
-  --lab-surface: #ffffff;
-  --lab-surface-muted: #f8fafc;
-  --lab-surface-subtle: #f1f5f9;
-  --lab-border: #e2e8f0;
-  --lab-border-strong: #cbd5e1;
+  --lab-bg: #f8f5ef;
+  --lab-surface: #fffefa;
+  --lab-surface-muted: #fbf8f2;
+  --lab-surface-subtle: #f3ece2;
+  --lab-border: #eae1d6;
+  --lab-border-strong: #ddcfbe;
 
-  --lab-text: #0f172a;
-  --lab-text-secondary: #475569;
-  --lab-text-muted: #64748b;
+  --lab-text: #40332b;
+  --lab-text-secondary: #635448;
+  --lab-text-muted: #806f62;
 
-  --lab-accent: #0f5c7a;
-  --lab-accent-hover: #0b4a63;
-  --lab-accent-soft: #edf6fa;
-  --lab-accent-border: #bfe0ee;
+  --lab-accent: #b45330;
+  --lab-accent-hover: #974125;
+  --lab-accent-soft: #fbe9dc;
+  --lab-accent-border: #ecc5af;
 
-  --lab-success: #15803d;
-  --lab-success-soft: #f0fdf4;
-  --lab-success-border: #bbf7d0;
+  --lab-success: #486946;
+  --lab-success-soft: #eaf2e5;
+  --lab-success-border: #c8dcc3;
   --lab-warning: #b45309;
   --lab-warning-soft: #fffbeb;
   --lab-warning-border: #fde68a;
@@ -25,11 +25,11 @@
   --lab-danger-soft: #fef2f2;
   --lab-danger-border: #fecaca;
 
-  --lab-radius-sm: 6px;
-  --lab-radius-md: 10px;
-  --lab-radius-lg: 12px;
-  --lab-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --lab-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.06);
+  --lab-radius-sm: 10px;
+  --lab-radius-md: 14px;
+  --lab-radius-lg: 19px;
+  --lab-shadow-sm: 0 4px 15px #70412308;
+  --lab-shadow-md: 0 16px 42px #70412310;
 
   --lab-font-sans:
     'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', -apple-system,
@@ -37,21 +37,30 @@
   --lab-font-mono: 'JetBrains Mono', 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
 
   /* 统一 Element Plus 主题变量 */
-  --el-color-primary: #0f5c7a;
-  --el-color-primary-light-3: #3e829c;
-  --el-color-primary-light-5: #6ca3b8;
-  --el-color-primary-light-7: #9cc3d3;
-  --el-color-primary-light-8: #bad6e1;
-  --el-color-primary-light-9: #edf6fa;
-  --el-color-primary-dark-2: #0b4a63;
-  --el-border-radius-base: 6px;
-  --el-border-color: #e2e8f0;
-  --el-border-color-light: #e2e8f0;
-  --el-border-color-lighter: #eef2f6;
-  --el-text-color-primary: #0f172a;
-  --el-text-color-regular: #334155;
-  --el-text-color-secondary: #64748b;
-  --el-bg-color-page: #f6f8fa;
+  --el-color-primary: #b45330;
+  --el-color-primary-light-3: #c8754d;
+  --el-color-primary-light-5: #dca187;
+  --el-color-primary-light-7: #ecc5af;
+  --el-color-primary-light-8: #f4d9c7;
+  --el-color-primary-light-9: #fbe9dc;
+  --el-color-primary-dark-2: #974125;
+  --el-border-radius-base: 9px;
+  --el-border-color: #eae1d6;
+  --el-border-color-light: #eae1d6;
+  --el-border-color-lighter: #f2ebe2;
+  --el-text-color-primary: #40332b;
+  --el-text-color-regular: #544238;
+  --el-text-color-secondary: #806f62;
+  --el-bg-color-page: #f8f5ef;
+  --el-bg-color: var(--lab-surface);
+  --el-bg-color-overlay: var(--lab-surface);
+  --el-fill-color-light: #f7f2eb;
+  --el-fill-color-lighter: #fbf8f2;
+  --el-fill-color-blank: var(--lab-surface);
+  --el-color-success: var(--lab-success);
+  --el-color-success-light-9: var(--lab-success-soft);
+  --el-color-success-light-8: var(--lab-success-border);
+  --el-text-color-placeholder: #948477;
   --el-font-family: var(--lab-font-sans);
 }
 
@@ -129,4 +138,82 @@ img {
 
 .el-button--primary {
   font-weight: 500;
+}
+
+.el-dialog {
+  max-width: calc(100vw - 24px);
+  padding: 24px;
+  box-shadow: var(--lab-shadow-md);
+}
+.el-dialog__title,
+.el-table th {
+  font-weight: 600;
+}
+.el-table .el-table__cell {
+  padding: 13px 0;
+}
+.el-table .cell {
+  padding: 0 12px;
+}
+.el-table .el-table-fixed-column--right .cell {
+  padding: 0 10px;
+}
+.el-button {
+  transition:
+    background-color 0.18s,
+    border-color 0.18s,
+    color 0.18s;
+}
+.el-button--primary:not(.is-link, .is-text) {
+  box-shadow: 0 3px 8px #a94b2420;
+}
+.app-main h2 {
+  font-size: clamp(21px, 2vw, 26px);
+  letter-spacing: 0.02em;
+}
+.app-main > div:has(> .el-table) {
+  max-width: 1440px;
+  margin: auto;
+}
+.app-main > div > .el-form--inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  background: var(--lab-surface);
+  padding: 18px 20px;
+  border-radius: var(--lab-radius-md);
+  border: 1px solid var(--lab-border);
+  margin-bottom: 16px;
+}
+.app-main > div > .el-form--inline .el-form-item {
+  margin: 0;
+}
+.app-main > div > .el-table {
+  box-shadow: var(--lab-shadow-sm);
+}
+.el-pagination {
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+@media (max-width: 700px) {
+  .el-dialog {
+    padding: 18px;
+    margin-top: 5vh;
+  }
+  .el-dialog .el-form-item__content {
+    min-width: 0;
+  }
+  .el-pagination {
+    justify-content: flex-start !important;
+  }
+  .app-main > div > .el-form--inline {
+    padding: 14px;
+    gap: 10px;
+  }
+  .app-main > div > .el-form--inline .el-form-item {
+    max-width: 100%;
+  }
+  .el-table .cell {
+    padding: 0 10px;
+  }
 }

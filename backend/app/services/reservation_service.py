@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, time
+from datetime import date as Date, datetime, time
 
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,28 @@ from app.models.lab import Lab
 from app.models.reservation import Reservation
 from app.models.user import User
 from app.schemas.reservation import ReservationCreateRequest, ReservationResponse
+
+
+BLOCKING_STATUSES = (0, 1)
+
+
+def get_busy_periods(db: Session, lab_id: int, day: Date) -> list[dict]:
+    lab = db.query(Lab.id).filter(Lab.id == lab_id, Lab.status == 1).first()
+    if not lab:
+        raise BusinessException(message="该实验室暂未开放")
+
+    # 只查询排期需要的三列，不读取预约人、预约编号或备注。
+    rows = (
+        db.query(Reservation.equipment_id, Reservation.start_time, Reservation.end_time)
+        .filter(
+            Reservation.lab_id == lab_id,
+            Reservation.date == day.isoformat(),
+            Reservation.status.in_(BLOCKING_STATUSES),
+        )
+        .order_by(Reservation.start_time)
+        .all()
+    )
+    return [dict(row._mapping) for row in rows]
 
 
 def _to_response(item: Reservation) -> ReservationResponse:
@@ -109,7 +131,7 @@ def validate_reservation(
     conflict = db.query(Reservation).filter(
         Reservation.lab_id == data.lab_id,
         Reservation.date == date,
-        Reservation.status.in_([0, 1]),
+        Reservation.status.in_(BLOCKING_STATUSES),
         Reservation.start_time < end_time,
         Reservation.end_time > start_time,
     )

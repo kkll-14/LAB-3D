@@ -2,8 +2,8 @@
   <div>
     <h2 style="margin-bottom: 20px">个人中心</h2>
 
-    <el-row :gutter="16">
-      <el-col :xs="24" :md="12" style="margin-bottom: 16px">
+    <el-row :gutter="20">
+      <el-col :span="12">
         <el-card header="基本资料">
           <el-form
             ref="infoFormRef"
@@ -48,7 +48,7 @@
         </el-card>
       </el-col>
 
-      <el-col :xs="24" :md="12" style="margin-bottom: 16px">
+      <el-col :span="12">
         <el-card header="修改密码">
           <el-form
             ref="pwdFormRef"

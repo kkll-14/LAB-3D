@@ -1,216 +1,497 @@
 <template>
-  <div>
-    <h2 style="margin-bottom: 20px">实验室列表</h2>
-
-    <el-empty v-if="labsFailed" description="实验室列表加载失败">
-      <el-button @click="loadLabs">重试</el-button>
-    </el-empty>
-    <el-table v-else v-loading="loading" :data="labs" empty-text="暂无开放中的实验室" border>
-      <el-table-column prop="name" label="实验室" min-width="160" />
-      <el-table-column prop="location" label="位置" min-width="150" />
-      <el-table-column prop="capacity" label="容纳人数" width="100" />
-      <el-table-column label="开放时间" min-width="150">
-        <template #default="{ row }">
-          {{ row.open_time || '-' }} ~ {{ row.close_time || '-' }}
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="240" fixed="right">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="showEquipment(row)">查看设备</el-button>
-          <el-button link type="success" @click="openBooking(row, null)">预约实验室</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-    <el-dialog v-model="equipmentVisible" :title="`${currentLab?.name || ''} · 设备列表`" width="760px">
-      <el-empty v-if="equipmentFailed" description="设备列表加载失败">
-        <el-button @click="showEquipment(currentLab)">重试</el-button>
-      </el-empty>
-      <el-table v-else v-loading="equipmentLoading" :data="equipments" empty-text="该实验室暂无设备" border>
-        <el-table-column prop="name" label="设备" min-width="140" />
-        <el-table-column prop="spec" label="型号" min-width="140" />
-        <el-table-column prop="quantity" label="数量" width="80" />
-        <el-table-column label="状态" width="90">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'warning'">
-              {{ row.status === 1 ? '正常' : '维修' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="120">
-          <template #default="{ row }">
-            <el-button
-              link
-              type="success"
-              :disabled="row.status !== 1"
-              @click="openBooking(currentLab, row)"
-            >
-              预约设备
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-dialog>
-
-    <el-dialog v-model="bookingVisible" title="提交预约" width="520px">
-      <el-form ref="bookingFormRef" :model="bookingForm" :rules="bookingRules" label-width="90px">
-        <el-form-item label="实验室">
-          <el-input :value="currentLab?.name" disabled />
-        </el-form-item>
-        <el-form-item label="设备">
-          <el-input :value="currentEquipment?.name || '仅预约实验室'" disabled />
-        </el-form-item>
-        <el-form-item label="日期" prop="date">
+  <main class="booking-page" v-loading="loading">
+    <header>
+      <h2>实验室预约</h2>
+      <el-select v-if="labs.length" v-model="labId" filterable aria-label="切换实验室" size="large">
+        <template #prefix
+          ><el-icon><OfficeBuilding /></el-icon
+        ></template>
+        <el-option v-for="room in labs" :key="room.id" :value="room.id" :label="room.name">
+          {{ room.name }} <small v-if="room.location">· {{ room.location }}</small>
+        </el-option>
+      </el-select>
+    </header>
+    <template v-if="lab">
+      <section class="filters">
+        <div class="location">
+          <strong
+            ><el-icon><Location /></el-icon>{{ lab.location || lab.name }}</strong
+          >
+          <span>容纳 {{ lab.capacity }} 人</span>
+          <span v-if="lab.open_time || lab.close_time"
+            >{{ lab.open_time || '—' }} – {{ lab.close_time || '—' }} 开放</span
+          >
+        </div>
+        <div class="pickers">
           <el-date-picker
-            v-model="bookingForm.date"
+            v-model="slot.date"
+            aria-label="预约日期"
             type="date"
+            format="MM 月 DD 日"
             value-format="YYYY-MM-DD"
-            placeholder="选择日期"
+            :clearable="false"
             :disabled-date="disabledPastDate"
-            style="width: 100%"
+            :editable="false"
           />
-        </el-form-item>
-        <el-form-item label="开始时间" prop="start_time">
           <el-time-picker
-            v-model="bookingForm.start_time"
+            v-model="slot.start"
+            aria-label="开始时间"
             format="HH:mm"
             value-format="HH:mm"
             placeholder="开始"
-            style="width: 100%"
+            :clearable="false"
           />
-        </el-form-item>
-        <el-form-item label="结束时间" prop="end_time">
+          <span>至</span>
           <el-time-picker
-            v-model="bookingForm.end_time"
+            v-model="slot.end"
+            aria-label="结束时间"
             format="HH:mm"
             value-format="HH:mm"
             placeholder="结束"
-            style="width: 100%"
+            :clearable="false"
           />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="bookingForm.remark" type="textarea" :rows="3" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="bookingVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitBooking">提交预约</el-button>
-      </template>
-    </el-dialog>
-  </div>
+        </div>
+      </section>
+      <p v-if="equipmentError" class="warning">
+        设备清单加载失败 <el-button link type="primary" @click="loadEquipment">重新加载</el-button>
+      </p>
+      <p v-if="periodState === 'failed'" class="warning">
+        暂时无法查询时段 <el-button link type="primary" @click="loadPeriods()">重新查询</el-button>
+      </p>
+      <p v-else-if="day.issue" class="warning">{{ day.issue }}</p>
+      <div class="room">
+        <div class="space">
+          <LabViewer
+            :items="sceneItems"
+            :page="page"
+            :pages="pages"
+            @select="select"
+            @page="changePage"
+          />
+          <div class="legend" aria-label="状态图例">
+            <span><i style="background: #418362"></i>可预约</span>
+            <span><i style="background: #ef8432"></i>已选中</span>
+            <span><i style="background: #c34c41"></i>已占用</span>
+            <span><i style="background: #87847f"></i>维修中</span>
+          </div>
+        </div>
+        <section class="details" aria-label="预约详情">
+          <div class="detail-head">
+            <h3>预约对象</h3>
+            <span class="status" :style="{ '--status': selected.color }" aria-live="polite">
+              <i></i>{{ selected.label }}
+            </span>
+          </div>
+          <el-select
+            :model-value="selected.id ?? 'room'"
+            aria-label="选择预约对象"
+            @change="(value) => select(value === 'room' ? null : value)"
+            size="large"
+          >
+            <template #prefix
+              ><el-icon><component :is="selected.item ? 'Monitor' : 'OfficeBuilding'" /></el-icon
+            ></template>
+            <el-option
+              v-for="option in resources"
+              :key="option.id ?? 'room'"
+              :value="option.id ?? 'room'"
+              :label="option.name"
+            >
+              {{ option.name }} · {{ option.label }}
+            </el-option>
+          </el-select>
+          <div class="facts" v-if="selected.item">
+            <span v-if="selected.item.spec">{{ selected.item.spec }}</span>
+            <span>登记数量 {{ selected.item.quantity }}</span>
+          </div>
+          <p v-else class="facts">{{ lab.name }}</p>
+          <p v-if="intro" class="intro">{{ intro }}</p>
+          <section class="times">
+            <h3>
+              <el-icon><Clock /></el-icon>空闲时段
+            </h3>
+            <p v-if="selected.state === 'repair'">设备维修中，暂不可预约。</p>
+            <p v-else-if="selected.state === 'none'">暂无可用设备。</p>
+            <p v-else-if="periodState !== 'ready'">
+              {{ periodState === 'loading' ? '正在查询…' : '时段查询失败' }}
+            </p>
+            <p v-else-if="!suggestions.length">当天没有空闲时段，请选择其他日期。</p>
+            <div v-else class="quick-times">
+              <button
+                v-for="time in suggestions"
+                :key="time.start"
+                :aria-pressed="slot.start === time.start && slot.end === time.end"
+                @click="Object.assign(slot, time)"
+              >
+                {{ time.start }} – {{ time.end }}
+              </button>
+            </div>
+          </section>
+          <div class="summary">
+            <div>
+              {{ slot.date }}<strong>{{ slot.start }} – {{ slot.end }}</strong>
+            </div>
+            <p v-if="selected.state === 'busy'" role="status">该时段已占用，请选择其他时间。</p>
+            <el-button type="primary" size="large" :disabled="!canBook" @click="reviewing = true">
+              <el-icon><Calendar /></el-icon>{{ selected.item ? '预约设备' : '预约实验室' }}
+            </el-button>
+          </div>
+        </section>
+      </div>
+      <el-dialog
+        v-model="reviewing"
+        title="确认预约"
+        width="440px"
+        :close-on-click-modal="false"
+        :show-close="!submitting"
+        :close-on-press-escape="!submitting"
+      >
+        <dl>
+          <dt>实验室</dt>
+          <dd>{{ lab.name }}</dd>
+          <dt>预约对象</dt>
+          <dd>{{ selected.name }}</dd>
+          <dt>日期</dt>
+          <dd>{{ slot.date }}</dd>
+          <dt>时间</dt>
+          <dd>{{ slot.start }} – {{ slot.end }}</dd>
+        </dl>
+        <el-input
+          v-model="remark"
+          type="textarea"
+          :rows="2"
+          maxlength="255"
+          placeholder="备注（选填）"
+          aria-label="预约备注"
+        />
+        <p v-if="!canBook" class="warning">{{ day.issue || '该时段暂不可预约，请重新选择。' }}</p>
+        <template #footer>
+          <el-button :disabled="submitting" @click="reviewing = false">返回</el-button>
+          <el-button type="primary" :loading="submitting" :disabled="!canBook" @click="submit"
+            >提交预约</el-button
+          >
+        </template>
+      </el-dialog>
+    </template>
+    <el-empty v-else-if="!loading" :description="loadError ? '实验室加载失败' : '暂无开放的实验室'">
+      <el-button v-if="loadError" @click="loadLabs">重新加载</el-button>
+    </el-empty>
+  </main>
 </template>
-
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import { getLabList } from '@/api/lab'
-import { getEquipmentList } from '@/api/equipment'
-import { createReservation } from '@/api/reservation'
+import { computed } from 'vue'
+import LabViewer from '@/components/LabViewer.vue'
+import { useLabBooking } from '@/composables/useLabBooking'
+import { clock, descriptionOf, localDate } from '@/utils/labSchedule'
+const {
+  labs,
+  labId,
+  lab,
+  loading,
+  loadError,
+  loadLabs,
+  equipmentError,
+  loadEquipment,
+  slot,
+  periodState,
+  loadPeriods,
+  day,
+  free,
+  resources,
+  sceneItems,
+  selected,
+  select,
+  page,
+  pages,
+  changePage,
+  canBook,
+  reviewing,
+  remark,
+  submitting,
+  submit
+} = useLabBooking()
 
-const loading = ref(false)
-const equipmentLoading = ref(false)
-const labsFailed = ref(false)
-const equipmentFailed = ref(false)
-const submitting = ref(false)
-const labs = ref([])
-const equipments = ref([])
-const currentLab = ref(null)
-const currentEquipment = ref(null)
-const equipmentVisible = ref(false)
-const bookingVisible = ref(false)
-const bookingFormRef = ref()
-let equipmentRequest = 0
-
-const bookingForm = reactive({
-  date: '',
-  start_time: '',
-  end_time: '',
-  remark: '',
-})
-
-const bookingRules = {
-  date: [{ required: true, message: '请选择日期', trigger: 'change' }],
-  start_time: [{ required: true, message: '请选择开始时间', trigger: 'change' }],
-  end_time: [{ required: true, message: '请选择结束时间', trigger: 'change' }],
-}
-
+const intro = computed(() => descriptionOf(selected.value.item || lab.value))
 function disabledPastDate(date) {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  return date.getTime() < today.getTime()
+  return localDate(date) < localDate(new Date())
 }
-
-async function loadLabs() {
-  loading.value = true
-  labsFailed.value = false
-  try {
-    const res = await getLabList({ page: 1, page_size: 100, status: 1 })
-    labs.value = res.data.list || []
-  } catch {
-    labsFailed.value = true
-  } finally {
-    loading.value = false
-  }
-}
-
-async function showEquipment(lab) {
-  const request = ++equipmentRequest
-  currentLab.value = lab
-  equipmentVisible.value = true
-  equipmentLoading.value = true
-  equipmentFailed.value = false
-  equipments.value = []
-  try {
-    const res = await getEquipmentList({
-      page: 1,
-      page_size: 100,
-      lab_id: lab.id,
-    })
-    if (request === equipmentRequest) equipments.value = res.data.list || []
-  } catch {
-    if (request === equipmentRequest) equipmentFailed.value = true
-  } finally {
-    if (request === equipmentRequest) equipmentLoading.value = false
-  }
-}
-
-function openBooking(lab, equipment) {
-  currentLab.value = lab
-  currentEquipment.value = equipment
-  bookingForm.date = ''
-  bookingForm.start_time = ''
-  bookingForm.end_time = ''
-  bookingForm.remark = ''
-  bookingVisible.value = true
-}
-
-async function submitBooking() {
-  if (submitting.value) return
-  submitting.value = true
-  try {
-    const valid = await bookingFormRef.value?.validate().catch(() => false)
-    if (!valid) return
-    if (bookingForm.start_time >= bookingForm.end_time) {
-      ElMessage.warning('结束时间必须晚于开始时间')
-      return
+// 快选按整点切分，首尾保留不足一小时的空档。上方时间框支持跨段预约。
+const suggestions = computed(() => {
+  const list = []
+  for (const [from, to] of free.value) {
+    for (let start = from; start < to;) {
+      const end = Math.min(to, (Math.floor(start / 60) + 1) * 60)
+      list.push({ start: clock(start), end: clock(end) })
+      start = end
     }
-
-    const res = await createReservation({
-      lab_id: currentLab.value.id,
-      equipment_id: currentEquipment.value?.id || null,
-      date: bookingForm.date,
-      start_time: bookingForm.start_time,
-      end_time: bookingForm.end_time,
-      remark: bookingForm.remark,
-    })
-    ElMessage.success(res.message || '预约已提交')
-    bookingVisible.value = false
-    equipmentVisible.value = false
-  } catch {
-    // 请求拦截器已提示原因，保留表单供用户修改或重试。
-  } finally {
-    submitting.value = false
+  }
+  return list
+})
+</script>
+<style scoped>
+.booking-page {
+  max-width: 1440px;
+  margin: auto;
+  min-height: 320px;
+  font-variant-numeric: tabular-nums;
+}
+header,
+.filters,
+.location,
+.location strong,
+.pickers,
+.detail-head,
+.summary div,
+h3,
+.legend,
+.legend span,
+.status,
+.facts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+header,
+.filters,
+.detail-head,
+.summary div {
+  justify-content: space-between;
+}
+header {
+  margin-bottom: 18px;
+}
+header .el-select {
+  width: 280px;
+}
+.filters,
+.details {
+  padding: 22px;
+  background: var(--lab-surface);
+  border: 1px solid var(--lab-border);
+  border-radius: var(--lab-radius-lg);
+  box-shadow: var(--lab-shadow-sm);
+  min-width: 0;
+}
+.filters {
+  margin-bottom: 16px;
+  padding: 14px 18px;
+  flex-wrap: wrap;
+  gap: 14px;
+  border-radius: var(--lab-radius-md);
+}
+.location,
+.facts {
+  color: var(--lab-text-secondary);
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  overflow-wrap: anywhere;
+}
+.location strong {
+  color: var(--lab-text);
+}
+.location strong .el-icon {
+  color: var(--lab-accent);
+  font-size: 17px;
+}
+.location span {
+  font-size: 13px;
+}
+.pickers {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr auto 1fr;
+  width: 395px;
+  max-width: 100%;
+  font-size: 13px;
+  color: var(--lab-text-muted);
+}
+.pickers :deep(.el-date-editor) {
+  width: 100%;
+  min-width: 0;
+}
+.pickers :deep(.el-input__wrapper) {
+  height: 37px;
+}
+.room {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(310px, 26vw, 370px);
+  gap: 18px;
+}
+.space {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.space .viewer {
+  flex: 1;
+}
+.legend {
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding-top: 14px;
+  font-size: 13px;
+  color: var(--lab-text-secondary);
+}
+i:not(.el-icon) {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--status);
+}
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+h3 {
+  font-size: 16px;
+}
+.status {
+  font-size: 13px;
+  color: var(--lab-text-secondary);
+}
+.facts,
+.intro,
+.times p {
+  font-size: 13px;
+  color: var(--lab-text-secondary);
+  overflow-wrap: anywhere;
+}
+.facts {
+  margin-top: -6px;
+}
+.intro {
+  max-height: 78px;
+  overflow: auto;
+}
+.times {
+  border-top: 1px solid var(--lab-border);
+  padding-top: 16px;
+}
+.times h3 {
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.quick-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 202px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.quick-times button {
+  padding: 0 3px;
+  border: 1px solid var(--lab-border);
+  color: var(--lab-text-secondary);
+  background: var(--lab-surface-muted);
+  border-radius: 9px;
+  font: inherit;
+  font-size: 13px;
+  height: 34px;
+  cursor: pointer;
+}
+.quick-times button:hover,
+.quick-times button[aria-pressed='true'] {
+  border-color: var(--lab-accent);
+  color: var(--lab-accent);
+  background: var(--lab-accent-soft);
+}
+.summary {
+  margin-top: auto;
+  border-top: 1px solid var(--lab-border);
+  padding-top: 16px;
+}
+.summary .el-button {
+  margin-top: 14px;
+  width: 100%;
+  height: 44px;
+  font-size: 16px;
+}
+.summary .el-icon {
+  margin-right: 8px;
+}
+.warning,
+.summary p {
+  margin: 8px 0 12px;
+  font-size: 14px;
+  color: var(--lab-danger);
+}
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 14px 20px;
+  margin: 0 0 24px;
+}
+dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1120px) {
+  .filters {
+    padding: 12px;
+  }
+  .details {
+    padding: 17px;
+  }
+  .room {
+    gap: 12px;
   }
 }
-
-onMounted(loadLabs)
-</script>
+@media (max-width: 820px) {
+  .room {
+    grid-template-columns: 1fr;
+  }
+  header {
+    margin-bottom: 12px;
+  }
+  header .el-select {
+    width: 54%;
+  }
+  .filters {
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .pickers {
+    width: 100%;
+    gap: 5px;
+  }
+  .pickers :deep(.el-input__wrapper) {
+    padding: 0 7px;
+    font-size: 13px;
+  }
+  .pickers :deep(.el-input__prefix-inner > *:last-child) {
+    margin-right: 4px;
+  }
+  .location {
+    gap: 4px 10px;
+    font-size: 13px;
+  }
+  .legend {
+    padding-top: 10px;
+    font-size: 12px;
+    gap: 12px;
+  }
+  .legend span {
+    gap: 5px;
+  }
+  .details {
+    gap: 12px;
+  }
+  .quick-times {
+    grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+    max-height: 160px;
+  }
+}
+@media (max-width: 385px) {
+  .pickers :deep(.el-input__prefix) {
+    display: none;
+  }
+  .pickers :deep(.el-input__inner) {
+    text-align: center;
+  }
+}
+</style>

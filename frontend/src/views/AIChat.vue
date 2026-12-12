@@ -4,7 +4,7 @@
       <header class="chat-header">
         <div class="header-copy">
           <h2>实验室助手</h2>
-          <p>检索预约规则、查询实时开放实验室与设备，并在对话中校验生成待确认预约草稿。</p>
+          <p>查询开放时间、设备与预约规则。</p>
         </div>
         <div class="header-actions">
           <el-button
@@ -21,36 +21,36 @@
         <div ref="list" class="messages" @scroll="trackScroll">
           <div v-if="!messages.length" class="empty-stage">
             <div class="empty-intro">
-              <h3>直接提问或描述预约需求</h3>
-              <p>助手会自动调用知识库与实时数据工具，确认预约前不会直接写入正式记录。</p>
+              <h3>想预约哪间实验室？</h3>
+              <p>告诉我实验室、日期和时段。你确认后，我再提交预约。</p>
             </div>
 
             <div class="capability-strip" aria-label="助手支持的能力">
               <div class="capability-item">
                 <span class="cap-index">01</span>
                 <div>
-                  <strong>规则检索</strong>
-                  <p>查询预约制度、开放要求与安全规范</p>
+                  <strong>预约规则</strong>
+                  <p>了解开放要求和使用规范</p>
                 </div>
               </div>
               <div class="capability-item">
                 <span class="cap-index">02</span>
                 <div>
-                  <strong>实时资源查询</strong>
-                  <p>获取当前开放实验室与正常可用设备</p>
+                  <strong>实验室与设备</strong>
+                  <p>查找开放的实验室和设备</p>
                 </div>
               </div>
               <div class="capability-item">
                 <span class="cap-index">03</span>
                 <div>
-                  <strong>冲突校验与草稿确认</strong>
-                  <p>校验时段并生成预约草稿，点击确认后提交审核</p>
+                  <strong>预约确认</strong>
+                  <p>核对预约信息并提交申请</p>
                 </div>
               </div>
             </div>
 
             <div class="prompt-section">
-              <div class="prompt-heading">常用示例</div>
+              <div class="prompt-heading">常见问题</div>
               <div class="prompt-grid">
                 <button
                   v-for="item in starterPrompts"
@@ -82,31 +82,13 @@
               <template v-else>
                 <article class="assistant-card">
                   <div
-                    v-if="item.tools.length || item.status"
+                    v-if="item.status"
                     class="trace-panel"
                     :aria-busy="Boolean(item.status)"
                   >
-                    <div v-if="item.status" class="live-status" role="status">
+                    <div class="live-status" role="status">
                       <span class="status-dot" aria-hidden="true"></span>
                       <span>{{ item.status }}</span>
-                    </div>
-                    <div v-if="item.tools.length" class="tool-list">
-                      <span
-                        v-for="(tool, toolIndex) in item.tools"
-                        :key="`${tool.label}-${toolIndex}`"
-                        :class="['tool-chip', `is-${tool.state}`]"
-                      >
-                        <el-icon v-if="tool.state === 'running'" class="is-spin">
-                          <Loading />
-                        </el-icon>
-                        <el-icon v-else-if="tool.state === 'done'">
-                          <CircleCheck />
-                        </el-icon>
-                        <el-icon v-else>
-                          <CircleClose />
-                        </el-icon>
-                        <span>{{ tool.label }}</span>
-                      </span>
                     </div>
                   </div>
 
@@ -132,8 +114,8 @@
                             item.confirmed
                               ? '预约已提交'
                               : getDraftState(item) === 'pending'
-                                ? '待确认预约草稿'
-                                : '预约草稿已失效'
+                                ? '待确认的预约'
+                                : '预约已失效'
                           }}
                         </h4>
                         <span v-if="item.reservationId" class="reservation-id">
@@ -170,7 +152,7 @@
                         v-if="!item.confirmed && item.draft.expires_at"
                         class="draft-field is-full"
                       >
-                        <dt>草稿有效期</dt>
+                        <dt>确认期限</dt>
                         <dd class="mono">截至 {{ formatExpireTime(item.draft.expires_at) }}</dd>
                       </div>
                     </dl>
@@ -226,13 +208,13 @@
             maxlength="2000"
             resize="none"
             aria-label="输入消息"
-            placeholder="输入实验室、设备、规则问题，或说明想预约的实验室、日期和时段..."
+            placeholder="询问规则、查找设备或预约实验室…"
             @keydown.enter="onEnter"
           />
           <div class="composer-bar">
             <div class="composer-meta">
               <span v-if="activeDraft" class="draft-active-tip">
-                有待确认预约草稿，可点击上方按钮或回复「确认预约」提交
+                点击上方按钮或回复「确认预约」提交申请
               </span>
               <span v-else>Enter 发送 · Shift + Enter 换行</span>
               <span v-if="input.length" class="char-count">{{ input.length }} / 2000</span>
@@ -268,9 +250,6 @@ import { useRouter } from 'vue-router'
 import {
   ArrowDown,
   ArrowRight,
-  CircleCheck,
-  CircleClose,
-  Loading,
   RefreshRight,
   WarningFilled,
 } from '@element-plus/icons-vue'
@@ -282,7 +261,7 @@ const router = useRouter()
 
 const starterPrompts = [
   { category: '资源查询', text: '目前有哪些实验室开放？各自的开放时间是什么？' },
-  { category: '规则检索', text: '实验室预约有哪些规则和注意事项？' },
+  { category: '预约规则', text: '实验室预约有哪些规则和注意事项？' },
   { category: '设备查询', text: '帮我查一下开放实验室里有哪些可预约设备' },
   { category: '对话预约', text: '我想预约明天上午 09:00 到 11:00 的实验室，请先帮我查看开放的实验室' },
 ]
@@ -360,26 +339,10 @@ function getDraftBadgeLabel(item) {
 
 function getDraftHint(item) {
   const state = getDraftState(item)
-  if (state === 'confirmed') return '已进入管理员审核流程，可在「我的预约」查看进度。'
-  if (state === 'expired') return '草稿已超过 15 分钟有效期，请重新发起预约。'
-  if (state === 'superseded') return '已开始新的对话轮次，如需预约请重新生成草稿。'
-  return '核对无误后点击确认，系统将正式提交预约。'
-}
-
-function upsertToolStep(tools, data) {
-  const label = data?.label || '执行工具'
-  const state = data?.state || 'running'
-  if (state === 'running') {
-    tools.push({ label, state })
-    return
-  }
-  for (let i = tools.length - 1; i >= 0; i -= 1) {
-    if (tools[i].label === label && tools[i].state === 'running') {
-      tools[i].state = state
-      return
-    }
-  }
-  tools.push({ label, state })
+  if (state === 'confirmed') return '等待审核，可在「我的预约」查看进度。'
+  if (state === 'expired') return '已超过 15 分钟确认期限，请重新预约。'
+  if (state === 'superseded') return '此申请已失效，请重新预约。'
+  return '请核对日期、时段和预约对象。'
 }
 
 async function run(payload, confirmedItem) {
@@ -387,8 +350,7 @@ async function run(payload, confirmedItem) {
     role: 'assistant',
     content: '',
     rendered: '',
-    status: '正在准备回答',
-    tools: [],
+    status: '请稍候…',
     draft: null,
     confirmed: false,
     reservationId: null,
@@ -413,17 +375,6 @@ async function run(payload, confirmedItem) {
     const result = await streamChat(payload, {
       signal: controller.value.signal,
       onEvent(event, data) {
-        if (event === 'meta') item.status = data.status
-        if (event === 'tool') {
-          upsertToolStep(item.tools, data)
-          item.status =
-            data.state === 'running'
-              ? `${data.label}…`
-              : data.state === 'error'
-                ? `${data.label}失败，正在整理结果…`
-                : `${data.label}完成，正在生成回答…`
-          scrollLatest()
-        }
         if (event === 'draft') {
           item.draft = data
           activeDraft.value = data.confirmation_id
@@ -442,7 +393,7 @@ async function run(payload, confirmedItem) {
       activeDraft.value = null
     }
   } catch (error) {
-    item.error = error.name === 'AbortError' ? '已停止接收回答' : error.message
+    item.error = error.name === 'AbortError' ? '已停止回答' : error.message
     // A disconnected confirmation may already have committed. Its token can be retried.
   } finally {
     cancelAnimationFrame(animation)
@@ -782,56 +733,6 @@ onBeforeUnmount(() => controller.value?.abort())
   }
   50% {
     opacity: 1;
-  }
-}
-
-.tool-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.tool-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  font-size: 12px;
-  line-height: 1.4;
-  border-radius: 999px;
-  border: 1px solid var(--lab-border);
-  background: var(--lab-surface-muted);
-  color: var(--lab-text-secondary);
-}
-
-.tool-chip.is-running {
-  border-color: var(--lab-accent-border);
-  background: var(--lab-accent-soft);
-  color: var(--lab-accent);
-}
-
-.tool-chip.is-done {
-  border-color: var(--lab-success-border);
-  background: var(--lab-success-soft);
-  color: var(--lab-success);
-}
-
-.tool-chip.is-error {
-  border-color: var(--lab-danger-border);
-  background: var(--lab-danger-soft);
-  color: var(--lab-danger);
-}
-
-.is-spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
   }
 }
 

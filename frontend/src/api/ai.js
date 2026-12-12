@@ -33,7 +33,7 @@ export async function streamChat(payload, { signal, onEvent }) {
     throw new Error(body.message || '无法连接实验室助手')
   }
   if (!response.body || !response.headers.get('Content-Type')?.includes('text/event-stream')) {
-    throw new Error('后端未返回聊天流，请检查服务地址')
+    throw new Error('暂时无法连接实验室助手，请稍后重试')
   }
 
   const reader = response.body.getReader()
@@ -65,7 +65,7 @@ export async function streamChat(payload, { signal, onEvent }) {
         onEvent(event, data)
         if (event === 'done') return data
       }
-      if (buffer.length > 100000) throw new Error('收到无法解析的聊天响应')
+      if (buffer.length > 100000) throw new Error('回答加载失败，请重试')
     }
   } finally {
     await reader.cancel().catch(() => {})

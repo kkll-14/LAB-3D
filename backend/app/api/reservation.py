@@ -1,3 +1,5 @@
+from datetime import date as Date
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
@@ -12,6 +14,17 @@ from app.schemas.reservation import (
 from app.services import reservation_service
 
 router = APIRouter(prefix="/reservation", tags=["预约管理"])
+
+
+@router.get("/availability")
+def get_availability(
+    date: Date,
+    lab_id: int = Query(gt=0),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """返回开放实验室当天的占用区间，equipment_id 为空代表房间。"""
+    return Response.success(data=reservation_service.get_busy_periods(db, lab_id, date))
 
 
 @router.post("")
